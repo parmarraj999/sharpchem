@@ -17,7 +17,9 @@ import ScrollToTop from './function/scrollToTop';
 import StudentProfile from './admin/studentProfile';
 import StudentDetailsForm from './page/details/studentDetails';
 import { AuthProvider } from './context/AuthContext';
+import { ClassLocksProvider } from './context/ClassLocksContext';
 import ProtectedRoute from './components/ProtectedRoute';
+import ClassLockGuard from './components/ClassLockGuard';
 import { BlogPage, AboutPage, ContactPage } from './page/placeholder/PlaceholderPage';
 import PracticeHub from './page/practice/PracticeHub';
 import {
@@ -29,6 +31,12 @@ import {
   practiceQuizListPath,
   practiceQuizPath,
 } from './utils/practiceRoutes';
+
+const guarded = (element, fallbackPath = '/practice') => (
+  <ProtectedRoute>
+    <ClassLockGuard fallbackPath={fallbackPath}>{element}</ClassLockGuard>
+  </ProtectedRoute>
+);
 
 /** Legacy class-level /quizzes URL had no quizId — send users to chapter list instead. */
 const RedirectToChapterList = () => {
@@ -94,6 +102,7 @@ function App() {
   return (
     <div className="App">
       <AuthProvider>
+        <ClassLocksProvider>
         <BrowserRouter>
           <ScrollToTop />
           <Navbar />
@@ -113,38 +122,51 @@ function App() {
             <Route path="/contact" element={<ProtectedRoute><ContactPage /></ProtectedRoute>} />
 
             {/* Practice (drill) — chapter-scoped; more specific paths first */}
-            <Route path="/class/:id/:examType/quizzes" element={<ProtectedRoute><RedirectToChapterList /></ProtectedRoute>} />
-            <Route path="/class/:id/:examType/chapterList" element={<ProtectedRoute><ChapterListPage /></ProtectedRoute>} />
-            <Route path="/class/:id/:examType/chapter/:chapterId/topics" element={<ProtectedRoute><TopicListPage /></ProtectedRoute>} />
-            <Route path="/class/:id/:examType/chapter/:chapterId/quizzes" element={<ProtectedRoute><QuizListPage /></ProtectedRoute>} />
-            <Route path="/class/:id/:examType/chapter/:chapterId/quiz/:quizId" element={<ProtectedRoute><QuizPage /></ProtectedRoute>} />
-            <Route path="/class/:id/:examType/chapter/:chapterId/questions" element={<ProtectedRoute><QuestionsPage /></ProtectedRoute>} />
+            <Route path="/class/:id/:examType/quizzes" element={guarded(<RedirectToChapterList />)} />
+            <Route path="/class/:id/:examType/chapterList" element={guarded(<ChapterListPage />)} />
+            <Route path="/class/:id/:examType/chapter/:chapterId/topics" element={guarded(<TopicListPage />)} />
+            <Route path="/class/:id/:examType/chapter/:chapterId/quizzes" element={guarded(<QuizListPage />)} />
+            <Route path="/class/:id/:examType/chapter/:chapterId/quiz/:quizId" element={guarded(<QuizPage />)} />
+            <Route path="/class/:id/:examType/chapter/:chapterId/questions" element={guarded(<QuestionsPage />)} />
             {/* Legacy topic-scoped practice → chapter routes */}
             <Route
               path="/class/:id/:examType/chapter/:chapterId/topic/:topicId/quizzes"
-              element={<ProtectedRoute><RedirectLegacyTopicQuizList /></ProtectedRoute>}
+              element={guarded(<RedirectLegacyTopicQuizList />)}
             />
             <Route
               path="/class/:id/:examType/chapter/:chapterId/topic/:topicId/quiz/:quizId"
-              element={<ProtectedRoute><RedirectLegacyTopicQuiz /></ProtectedRoute>}
+              element={guarded(<RedirectLegacyTopicQuiz />)}
             />
             <Route
               path="/class/:id/:examType/chapter/:chapterId/topic/:topicId/questions"
-              element={<ProtectedRoute><RedirectLegacyTopicQuestions /></ProtectedRoute>}
+              element={guarded(<RedirectLegacyTopicQuestions />)}
             />
 
             {/* Academics (learn) */}
-            <Route path="/class/:id/:examType/chapter/:chapterId/learn/:topicId" element={<ProtectedRoute><TopicLessonPage /></ProtectedRoute>} />
-            <Route path="/class/:id/:examType/chapter/:chapterId" element={<ProtectedRoute><ChapterDetailPage /></ProtectedRoute>} />
-            <Route path="/class/:id/:examType" element={<ProtectedRoute><ClassDetail /></ProtectedRoute>} />
+            <Route
+              path="/class/:id/:examType/chapter/:chapterId/learn/:topicId"
+              element={guarded(<TopicLessonPage />, '/academic')}
+            />
+            <Route
+              path="/class/:id/:examType/chapter/:chapterId"
+              element={guarded(<ChapterDetailPage />, '/academic')}
+            />
+            <Route path="/class/:id/:examType" element={guarded(<ClassDetail />, '/academic')} />
 
             {/* Legacy underscore / bare class URLs */}
-            <Route path="/class/:classId/chapter/:chapterId/learn/:topicId" element={<ProtectedRoute><RedirectLegacyLessonPath /></ProtectedRoute>} />
-            <Route path="/class/:classId/chapter/:chapterId" element={<ProtectedRoute><RedirectLegacyChapterPath /></ProtectedRoute>} />
+            <Route
+              path="/class/:classId/chapter/:chapterId/learn/:topicId"
+              element={<ProtectedRoute><RedirectLegacyLessonPath /></ProtectedRoute>}
+            />
+            <Route
+              path="/class/:classId/chapter/:chapterId"
+              element={<ProtectedRoute><RedirectLegacyChapterPath /></ProtectedRoute>}
+            />
             <Route path="/class/:id" element={<ProtectedRoute><RedirectLegacyClassPath /></ProtectedRoute>} />
             <Route path="/chapter/:id" element={<ProtectedRoute><ChapterDetailPage /></ProtectedRoute>} />
           </Routes>
         </BrowserRouter>
+        </ClassLocksProvider>
       </AuthProvider>
     </div>
   );

@@ -250,3 +250,55 @@ export function summarizeAttempts(attempts) {
     bestPercent: Math.max(...percents),
   };
 }
+
+const attemptMillis = (createdAt) => {
+  if (!createdAt) return 0;
+  if (typeof createdAt.toMillis === 'function') return createdAt.toMillis();
+  if (typeof createdAt.toDate === 'function') return createdAt.toDate().getTime();
+  const t = new Date(createdAt).getTime();
+  return Number.isNaN(t) ? 0 : t;
+};
+
+/**
+ * Group attempts by class/track for the student dashboard history.
+ * @param {Array} attempts
+ * @param {(classId: string) => string} resolveLabel - maps firestore classId → display label
+ * @returns {Array<{ classId, label, attemptCount, avgPercent, lastAt }>}
+ */
+export function buildClassHistory(attempts, resolveLabel) {
+  if (!attempts?.length) return [];
+
+  const byClass = new Map();
+
+  attempts.forEach((a) => {
+    const classId = String(a.classId || '').trim() || 'unknown';
+    if (!byClass.has(classId)) {
+      byClass.set(classId, {
+        classId,
+        percents: [],
+        lastAt: 0,
+      });
+    }
+    const row = byClass.get(classId);
+    row.percents.push(Number(a.percent) || 0);
+    const ms = attemptMillis(a.createdAt);
+    if (ms > row.lastAt) row.lastAt = ms;
+  });
+
+  return Array.from(byClass.values())
+    .map((row) => {
+      const sum = row.percents.reduce((s, n) => s + n, 0);
+      return {
+        classId: row.classId,
+        label:
+          typeof resolveLabel === 'function'
+            ? resolveLabel(row.classId)
+            : row.classId,
+        attemptCount: row.percents.length,
+        avgPercent:
+          row.percents.length > 0 ? Math.round(sum / row.percents.length) : 0,
+        lastAt: row.lastAt ? new Date(row.lastAt) : null,
+      };
+    })
+    .sort((a, b) => (b.lastAt?.getTime() || 0) - (a.lastAt?.getTime() || 0));
+}

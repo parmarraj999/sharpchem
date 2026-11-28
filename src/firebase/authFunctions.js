@@ -21,6 +21,11 @@ export const isUserEmailVerified = (user) => {
 
 export const signOutUser = async () => {
   try {
+    try {
+      sessionStorage.removeItem('sharpchem_home_popup_seen');
+    } catch {
+      /* ignore */
+    }
     await signOut(auth);
     return { success: true };
   } catch (error) {

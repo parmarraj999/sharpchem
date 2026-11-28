@@ -68,12 +68,6 @@ function Navbar() {
           <NavLink to="/blog" className={navClass} onClick={closeMobileMenu}>
             Blog
           </NavLink>
-          <NavLink to="/about" className={navClass} onClick={closeMobileMenu}>
-            About
-          </NavLink>
-          <NavLink to="/contact" className={navClass} onClick={closeMobileMenu}>
-            Contact
-          </NavLink>
         </nav>
         {currentUser ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

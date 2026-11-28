@@ -76,7 +76,9 @@
   background: #0f172a;
 }
 
-.topic-lesson-video iframe {
+.topic-lesson-video iframe,
+.topic-lesson-yt-host,
+.topic-lesson-yt-host iframe {
   position: absolute;
   inset: 0;
   width: 100%;

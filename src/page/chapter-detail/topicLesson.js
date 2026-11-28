@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Target, FileText } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase/firebase.config';
+import { useAuth } from '../../context/AuthContext';
+import { saveLessonView } from '../../utils/lessonViews';
 import {
   resolvePracticeClassId,
   practiceQuestionsPath,
@@ -14,25 +16,55 @@ import './topicLesson.css';
 const isProbablyPdf = (url) => /\.pdf(\?|#|$)/i.test(url) || /application%2Fpdf/i.test(url);
 const isProbablyImage = (url) => /\.(png|jpe?g|gif|webp|svg)(\?|#|$)/i.test(url);
 
-const getEmbedUrl = (url) => {
+const extractYoutubeId = (url) => {
   if (!url) return '';
-  let videoId = '';
   if (url.includes('youtu.be/')) {
-    videoId = url.split('youtu.be/')[1]?.split(/[?&]/)[0];
-  } else if (url.includes('v=')) {
-    videoId = url.split('v=')[1]?.split('&')[0];
-  } else if (url.includes('embed/')) {
-    videoId = url.split('embed/')[1]?.split(/[?&]/)[0];
-  } else {
-    return url;
+    return url.split('youtu.be/')[1]?.split(/[?&]/)[0] || '';
   }
-  return videoId ? `https://www.youtube.com/embed/${videoId}` : '';
+  if (url.includes('v=')) {
+    return url.split('v=')[1]?.split('&')[0] || '';
+  }
+  if (url.includes('embed/')) {
+    return url.split('embed/')[1]?.split(/[?&]/)[0] || '';
+  }
+  return '';
+};
+
+/** Non-YouTube URLs: keep as plain iframe src. */
+const getPlainEmbedUrl = (url) => {
+  if (!url || extractYoutubeId(url)) return '';
+  return url;
+};
+
+let youtubeApiPromise = null;
+
+const loadYoutubeApi = () => {
+  if (typeof window === 'undefined') return Promise.reject(new Error('no window'));
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (youtubeApiPromise) return youtubeApiPromise;
+
+  youtubeApiPromise = new Promise((resolve) => {
+    const previous = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof previous === 'function') previous();
+      resolve(window.YT);
+    };
+    if (!document.getElementById('youtube-iframe-api')) {
+      const tag = document.createElement('script');
+      tag.id = 'youtube-iframe-api';
+      tag.src = 'https://www.youtube.com/iframe_api';
+      document.body.appendChild(tag);
+    }
+  });
+
+  return youtubeApiPromise;
 };
 
 const TopicLessonPage = () => {
   const { id, examType, chapterId, topicId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { currentUser } = useAuth();
 
   const firestoreClassId = useMemo(
     () => resolvePracticeClassId(id, examType) || location.state?.classId || null,
@@ -45,6 +77,10 @@ const TopicLessonPage = () => {
       : null
   );
   const [loading, setLoading] = useState(!topic);
+
+  const playerHostRef = useRef(null);
+  const playerRef = useRef(null);
+  const playLoggedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,8 +116,97 @@ const TopicLessonPage = () => {
     };
 
     fetchTopic();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [firestoreClassId, chapterId, topicId]);
+
+  // YouTube IFrame API — log first play per page visit
+  useEffect(() => {
+    playLoggedRef.current = false;
+    const videoId = extractYoutubeId(topic?.videoUrl);
+    const host = playerHostRef.current;
+    if (!videoId || !host) return undefined;
+
+    let destroyed = false;
+
+    const logPlay = async () => {
+      if (playLoggedRef.current || !currentUser?.uid || !topicId) return;
+      playLoggedRef.current = true;
+      await saveLessonView({
+        uid: currentUser.uid,
+        displayName: currentUser.displayName || '',
+        email: currentUser.email || '',
+        classId: firestoreClassId || '',
+        chapterId: chapterId || '',
+        topicId,
+        topicName: topic?.name || '',
+        videoUrl: topic?.videoUrl || '',
+        examType: examType || '',
+        event: 'play_started',
+      });
+    };
+
+    loadYoutubeApi()
+      .then((YT) => {
+        if (destroyed || !playerHostRef.current) return;
+        if (playerRef.current?.destroy) {
+          try {
+            playerRef.current.destroy();
+          } catch {
+            /* ignore */
+          }
+          playerRef.current = null;
+        }
+        // Fresh mount node — YT.Player replaces the target element with an iframe
+        playerHostRef.current.innerHTML = '';
+        const mount = document.createElement('div');
+        mount.className = 'topic-lesson-yt-mount';
+        playerHostRef.current.appendChild(mount);
+
+        playerRef.current = new YT.Player(mount, {
+          videoId,
+          width: '100%',
+          height: '100%',
+          playerVars: {
+            rel: 0,
+            modestbranding: 1,
+            origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+          },
+          events: {
+            onStateChange: (event) => {
+              // 1 = PLAYING
+              if (event.data === 1) {
+                logPlay();
+              }
+            },
+          },
+        });
+      })
+      .catch((err) => {
+        console.warn('YouTube API failed to load:', err);
+      });
+
+    return () => {
+      destroyed = true;
+      if (playerRef.current?.destroy) {
+        try {
+          playerRef.current.destroy();
+        } catch {
+          /* ignore */
+        }
+        playerRef.current = null;
+      }
+    };
+  }, [
+    topic?.videoUrl,
+    topic?.name,
+    topicId,
+    chapterId,
+    firestoreClassId,
+    examType,
+    currentUser,
+  ]);
 
   const handleBack = () => {
     const track =
@@ -123,7 +248,8 @@ const TopicLessonPage = () => {
     );
   }
 
-  const embedUrl = getEmbedUrl(topic.videoUrl);
+  const youtubeId = extractYoutubeId(topic.videoUrl);
+  const plainEmbedUrl = getPlainEmbedUrl(topic.videoUrl);
   const noteUrl = topic.noteUrl || '';
 
   return (
@@ -143,10 +269,19 @@ const TopicLessonPage = () => {
 
         <section className="topic-lesson-section">
           <h2 className="topic-lesson-section-title">Video Lesson</h2>
-          {embedUrl ? (
+          {youtubeId ? (
+            <div className="topic-lesson-video">
+              <div
+                key={youtubeId}
+                ref={playerHostRef}
+                className="topic-lesson-yt-host"
+                title={topic.name}
+              />
+            </div>
+          ) : plainEmbedUrl ? (
             <div className="topic-lesson-video">
               <iframe
-                src={embedUrl}
+                src={plainEmbedUrl}
                 title={topic.name}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen

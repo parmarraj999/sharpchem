@@ -1,29 +1,63 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Target, ChevronRight } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { BookOpen, Target, ChevronRight, Lock } from 'lucide-react';
 import {
-  PRACTICE_TRACKS,
   academicsClassPath,
+  boardTracksDesc,
+  competitiveTracksDesc,
 } from '../../utils/practiceRoutes';
+import { useClassLocks } from '../../hooks/useClassLocks';
+import { ClassLockedBanner } from '../../components/ClassLockGuard';
 import '../practice/PracticeHub.css';
 import './academic.css';
 
-const TrackCard = ({ track, accent, onOpen }) => (
-  <button type="button" className={`ph-card ph-card--${accent}`} onClick={onOpen}>
+const TrackCard = ({ track, accent, onOpen, locked }) => (
+  <button
+    type="button"
+    className={`ph-card ph-card--${accent} ${locked ? 'is-locked' : ''}`}
+    onClick={locked ? undefined : onOpen}
+    disabled={locked}
+    aria-disabled={locked}
+  >
     <div className="ph-card-top">
       <span className="ph-card-badge">{track.label}</span>
-      <ChevronRight size={20} className="ph-card-chevron" />
+      {locked ? (
+        <Lock size={18} className="ph-card-chevron" />
+      ) : (
+        <ChevronRight size={20} className="ph-card-chevron" />
+      )}
     </div>
     <p className="ph-card-blurb">{track.learnBlurb || track.blurb}</p>
-    <span className="ph-card-cta">View chapters</span>
+    <span className="ph-card-cta">{locked ? 'Locked' : 'View chapters'}</span>
   </button>
 );
 
 const AcademicsPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { isLocked, ready } = useClassLocks();
 
   const openTrack = (track) => {
     navigate(academicsClassPath(track));
+  };
+
+  const renderTrackGrid = (tracks, accent) => {
+    if (!ready) {
+      return <p className="ph-locks-loading">Loading class access…</p>;
+    }
+    return (
+      <div className="ph-grid">
+        {tracks.map((track) => (
+          <TrackCard
+            key={track.firestoreId}
+            track={track}
+            accent={accent}
+            locked={isLocked(track.firestoreId)}
+            onOpen={() => openTrack(track)}
+          />
+        ))}
+      </div>
+    );
   };
 
   return (
@@ -43,32 +77,13 @@ const AcademicsPage = () => {
 
       <div className="practice-hub academics-hub">
         <div className="practice-hub-inner">
+          {location.state?.classLocked ? (
+            <ClassLockedBanner />
+          ) : null}
           <p className="academics-hub-lead">
             Pick a board or competitive track, open a chapter, then study each topic with video and notes.
             Practice questions and quizzes live under Practice.
           </p>
-
-          <section className="ph-section">
-            <div className="ph-section-head">
-              <div className="ph-section-icon ph-section-icon--board">
-                <BookOpen size={22} />
-              </div>
-              <div>
-                <h2>Board classes</h2>
-                <p>Class 9–12 standard syllabus lessons</p>
-              </div>
-            </div>
-            <div className="ph-grid">
-              {PRACTICE_TRACKS.board.map((track) => (
-                <TrackCard
-                  key={track.firestoreId}
-                  track={track}
-                  accent="board"
-                  onOpen={() => openTrack(track)}
-                />
-              ))}
-            </div>
-          </section>
 
           <section className="ph-section">
             <div className="ph-section-head">
@@ -80,16 +95,20 @@ const AcademicsPage = () => {
                 <p>JEE &amp; NEET chapter lessons and notes</p>
               </div>
             </div>
-            <div className="ph-grid">
-              {PRACTICE_TRACKS.competitive.map((track) => (
-                <TrackCard
-                  key={track.firestoreId}
-                  track={track}
-                  accent="comp"
-                  onOpen={() => openTrack(track)}
-                />
-              ))}
+            {renderTrackGrid(competitiveTracksDesc(), 'comp')}
+          </section>
+
+          <section className="ph-section">
+            <div className="ph-section-head">
+              <div className="ph-section-icon ph-section-icon--board">
+                <BookOpen size={22} />
+              </div>
+              <div>
+                <h2>Board classes</h2>
+                <p>Class 12–9 standard syllabus lessons</p>
+              </div>
             </div>
+            {renderTrackGrid(boardTracksDesc(), 'board')}
           </section>
         </div>
       </div>
@@ -124,44 +143,6 @@ const AcademicsPage = () => {
           </div>
         </div>
       </section>
-
-      <footer className="footer">
-        <div className="footer-container">
-          <div className="footer-section">
-            <h3 className="footer-logo">
-              <span className="logo-icon">⚗️</span>
-              SharpChem.in
-            </h3>
-            <p className="footer-desc">Your complete Chemistry learning platform</p>
-          </div>
-          <div className="footer-section">
-            <h4>Quick Links</h4>
-            <ul>
-              <li><Link to="/">Home</Link></li>
-              <li><Link to="/about">About Us</Link></li>
-              <li><Link to="/academic">Academics</Link></li>
-              <li><Link to="/contact">Contact</Link></li>
-            </ul>
-          </div>
-          <div className="footer-section">
-            <h4>Resources</h4>
-            <ul>
-              <li><Link to="/practice">Practice Papers</Link></li>
-              <li><Link to="/practice">PYQs & Tests</Link></li>
-              <li><Link to="/blog">Blog</Link></li>
-            </ul>
-          </div>
-          <div className="footer-section">
-            <h4>Connect</h4>
-            <div className="social-links">
-              <Link to="/contact" className="social-icon" aria-label="Contact">📧</Link>
-            </div>
-          </div>
-        </div>
-        <div className="footer-bottom">
-          <p>&copy; {new Date().getFullYear()} SharpChem.in. All rights reserved.</p>
-        </div>
-      </footer>
     </div>
   );
 };

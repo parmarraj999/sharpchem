@@ -38,6 +38,14 @@ export const AuthProvider = ({ children }) => {
 
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
+            if (!user) {
+                // Allow home popup again on the next login in this browser tab
+                try {
+                    sessionStorage.removeItem('sharpchem_home_popup_seen');
+                } catch {
+                    /* ignore */
+                }
+            }
             setCurrentUser(user);
             await loadProfile(user);
             setLoading(false);

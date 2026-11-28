@@ -1,30 +1,41 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import './homePage.css';
 import { Link, useNavigate } from 'react-router-dom';
+import { Lock } from 'lucide-react';
 import InitialPopup from '../../components/initial-popup/InitialPopup';
+import { useAuth } from '../../context/AuthContext';
+import { useClassLocks } from '../../hooks/useClassLocks';
 import {
-  PRACTICE_TRACKS,
   academicsClassPath,
+  boardTracksDesc,
+  competitiveTracksDesc,
   practiceChapterListPath,
 } from '../../utils/practiceRoutes';
 
-const TrackCard = ({ track, navigate }) => (
-  <div className="academic-card">
+const HOME_POPUP_SEEN_KEY = 'sharpchem_home_popup_seen';
+
+const TrackCard = ({ track, navigate, locked }) => (
+  <div className={`academic-card ${locked ? 'is-locked' : ''}`}>
     <div className="card-icon">{track.id}</div>
-    <h3>{track.label}</h3>
-    <p>{track.learnBlurb || track.blurb}</p>
+    <h3>
+      {track.label}
+      {locked ? <Lock size={16} className="card-lock-icon" aria-label="Locked" /> : null}
+    </h3>
+    <p>{locked ? 'This class is locked. It will be available soon' : (track.learnBlurb || track.blurb)}</p>
     <div className="card-actions">
       <button
         type="button"
         className="card-button card-button--primary"
-        onClick={() => navigate(academicsClassPath(track))}
+        disabled={locked}
+        onClick={() => !locked && navigate(academicsClassPath(track))}
       >
-        Explore Chapters
+        {locked ? 'Locked' : 'Explore Chapters'}
       </button>
       <button
         type="button"
         className="card-button card-button--secondary"
-        onClick={() => navigate(practiceChapterListPath(track.id, track.examType))}
+        disabled={locked}
+        onClick={() => !locked && navigate(practiceChapterListPath(track.id, track.examType))}
       >
         Practice
       </button>
@@ -35,16 +46,39 @@ const TrackCard = ({ track, navigate }) => (
 const HomePage = () => {
   const [showWelcomePopup, setShowWelcomePopup] = useState(false);
   const navigate = useNavigate();
+  const { currentUser } = useAuth();
+  const { isLocked, ready: locksReady } = useClassLocks();
 
   useEffect(() => {
-    setShowWelcomePopup(true);
-  }, []);
+    const uid = currentUser?.uid;
+    if (!uid) {
+      setShowWelcomePopup(false);
+      return;
+    }
+    try {
+      const seenFor = sessionStorage.getItem(HOME_POPUP_SEEN_KEY);
+      setShowWelcomePopup(seenFor !== uid);
+    } catch {
+      setShowWelcomePopup(true);
+    }
+  }, [currentUser?.uid]);
+
+  const dismissWelcomePopup = useCallback(() => {
+    setShowWelcomePopup(false);
+    const uid = currentUser?.uid;
+    if (!uid) return;
+    try {
+      sessionStorage.setItem(HOME_POPUP_SEEN_KEY, uid);
+    } catch {
+      /* ignore quota / private mode */
+    }
+  }, [currentUser?.uid]);
 
   return (
     <div className="homepage">
       <InitialPopup
         isOpen={showWelcomePopup}
-        onClose={() => setShowWelcomePopup(false)}
+        onClose={dismissWelcomePopup}
       />
 
       <section className="hero-section">
@@ -65,19 +99,37 @@ const HomePage = () => {
             Explore chapters for lessons (video &amp; notes), or jump straight into practice for that track.
           </p>
 
-          <h3 className="subsection-title">Board classes</h3>
-          <div className="academics-grid">
-            {PRACTICE_TRACKS.board.map((track) => (
-              <TrackCard key={track.firestoreId} track={track} navigate={navigate} />
-            ))}
-          </div>
-
           <h3 className="subsection-title">Competitive exams</h3>
-          <div className="academics-grid">
-            {PRACTICE_TRACKS.competitive.map((track) => (
-              <TrackCard key={track.firestoreId} track={track} navigate={navigate} />
-            ))}
-          </div>
+          {!locksReady ? (
+            <p className="section-lead">Loading class access…</p>
+          ) : (
+            <div className="academics-grid">
+              {competitiveTracksDesc().map((track) => (
+                <TrackCard
+                  key={track.firestoreId}
+                  track={track}
+                  navigate={navigate}
+                  locked={isLocked(track.firestoreId)}
+                />
+              ))}
+            </div>
+          )}
+
+          <h3 className="subsection-title">Board classes</h3>
+          {!locksReady ? (
+            <p className="section-lead">Loading class access…</p>
+          ) : (
+            <div className="academics-grid">
+              {boardTracksDesc().map((track) => (
+                <TrackCard
+                  key={track.firestoreId}
+                  track={track}
+                  navigate={navigate}
+                  locked={isLocked(track.firestoreId)}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

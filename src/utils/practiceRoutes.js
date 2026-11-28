@@ -84,6 +84,20 @@ export function allSyllabusTracks() {
   return [...PRACTICE_TRACKS.board, ...PRACTICE_TRACKS.competitive];
 }
 
+/** Competitive tiles: 12 JEE → 12 NEET → 11 JEE → 11 NEET */
+export function competitiveTracksDesc() {
+  return [...PRACTICE_TRACKS.competitive].sort((a, b) => {
+    const byClass = Number(b.id) - Number(a.id);
+    if (byClass !== 0) return byClass;
+    return a.examType.localeCompare(b.examType);
+  });
+}
+
+/** Board tiles: Class 12 → 11 → 10 → 9 */
+export function boardTracksDesc() {
+  return [...PRACTICE_TRACKS.board].sort((a, b) => Number(b.id) - Number(a.id));
+}
+
 /** Route params → Firestore class_data document id */
 export function resolvePracticeClassId(id, examType) {
   if (!id || !examType) return null;

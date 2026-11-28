@@ -200,6 +200,14 @@
   gap: 1rem;
 }
 
+.ph-locks-loading {
+  margin: 0;
+  padding: 1rem 0.25rem;
+  color: #64748b;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 .ph-card {
   text-align: left;
   border: 1px solid rgba(37, 99, 235, 0.1);
@@ -212,9 +220,21 @@
   font-family: inherit;
 }
 
-.ph-card:hover {
+.ph-card:hover:not(:disabled):not(.is-locked) {
   transform: translateY(-10px);
   box-shadow: 0 10px 30px rgba(30, 136, 229, 0.2);
+}
+
+.ph-card.is-locked,
+.ph-card:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  background: #f8fafc;
+  box-shadow: none;
+}
+
+.ph-card.is-locked .ph-card-cta {
+  color: #b91c1c;
 }
 
 .ph-card-top {

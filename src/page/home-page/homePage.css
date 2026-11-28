@@ -214,9 +214,24 @@
   transition: all 0.3s ease;
 }
 
-.academic-card:hover {
+.academic-card:hover:not(.is-locked) {
   transform: translateY(-10px);
   box-shadow: 0 10px 30px rgba(30, 136, 229, 0.2);
+}
+
+.academic-card.is-locked {
+  opacity: 0.75;
+  background: #f8fafc;
+}
+
+.card-lock-icon {
+  color: #b91c1c;
+}
+
+.academic-card .card-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .card-icon {
@@ -234,6 +249,10 @@
 }
 
 .academic-card h3 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   font-size: 1.5rem;
   color: #333;
   margin-bottom: 15px;
