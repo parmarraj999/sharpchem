@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Target, FileText } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
@@ -17,18 +17,23 @@ const isProbablyPdf = (url) => /\.pdf(\?|#|$)/i.test(url) || /application%2Fpdf/
 const isProbablyImage = (url) => /\.(png|jpe?g|gif|webp|svg)(\?|#|$)/i.test(url);
 
 const extractYoutubeId = (url) => {
-  if (!url) return '';
-  if (url.includes('youtu.be/')) {
-    return url.split('youtu.be/')[1]?.split(/[?&]/)[0] || '';
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+
+  const patterns = [
+    /(?:youtube\.com\/watch\?(?:[^#]*&)?v=|youtube\.com\/embed\/|youtube\.com\/v\/|youtube\.com\/shorts\/|youtube\.com\/live\/|youtu\.be\/)([A-Za-z0-9_-]{6,})/i,
+  ];
+  for (const pattern of patterns) {
+    const match = trimmed.match(pattern);
+    if (match?.[1]) return match[1];
   }
-  if (url.includes('v=')) {
-    return url.split('v=')[1]?.split('&')[0] || '';
-  }
-  if (url.includes('embed/')) {
-    return url.split('embed/')[1]?.split(/[?&]/)[0] || '';
-  }
+
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
   return '';
 };
+
+const youtubeEmbedSrc = (videoId) =>
+  `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&enablejsapi=1`;
 
 /** Non-YouTube URLs: keep as plain iframe src. */
 const getPlainEmbedUrl = (url) => {
@@ -41,21 +46,43 @@ let youtubeApiPromise = null;
 const loadYoutubeApi = () => {
   if (typeof window === 'undefined') return Promise.reject(new Error('no window'));
   if (window.YT?.Player) return Promise.resolve(window.YT);
-  if (youtubeApiPromise) return youtubeApiPromise;
 
-  youtubeApiPromise = new Promise((resolve) => {
-    const previous = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      if (typeof previous === 'function') previous();
-      resolve(window.YT);
-    };
-    if (!document.getElementById('youtube-iframe-api')) {
-      const tag = document.createElement('script');
-      tag.id = 'youtube-iframe-api';
-      tag.src = 'https://www.youtube.com/iframe_api';
-      document.body.appendChild(tag);
-    }
-  });
+  if (!youtubeApiPromise) {
+    youtubeApiPromise = new Promise((resolve) => {
+      const finish = () => {
+        if (window.YT?.Player) resolve(window.YT);
+      };
+
+      const previous = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (typeof previous === 'function') previous();
+        finish();
+      };
+
+      if (!document.getElementById('youtube-iframe-api')) {
+        const tag = document.createElement('script');
+        tag.id = 'youtube-iframe-api';
+        tag.src = 'https://www.youtube.com/iframe_api';
+        document.body.appendChild(tag);
+      } else if (window.YT?.loaded || window.YT?.Player) {
+        finish();
+      } else if (typeof window.YT?.ready === 'function') {
+        window.YT.ready(finish);
+      } else {
+        // Script already in DOM; poll briefly in case ready already fired
+        let tries = 0;
+        const timer = window.setInterval(() => {
+          tries += 1;
+          if (window.YT?.Player) {
+            window.clearInterval(timer);
+            finish();
+          } else if (tries > 50) {
+            window.clearInterval(timer);
+          }
+        }, 100);
+      }
+    });
+  }
 
   return youtubeApiPromise;
 };
@@ -79,20 +106,31 @@ const TopicLessonPage = () => {
   const [loading, setLoading] = useState(!topic);
 
   const playerHostRef = useRef(null);
+  const [playerHostEl, setPlayerHostEl] = useState(null);
   const playerRef = useRef(null);
   const playLoggedRef = useRef(false);
+  const [ytApiFailed, setYtApiFailed] = useState(false);
+
+  const setPlayerHost = useCallback((node) => {
+    playerHostRef.current = node;
+    setPlayerHostEl(node);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
 
     const fetchTopic = async () => {
       if (!firestoreClassId || !chapterId || !topicId) {
-        setLoading(false);
-        setTopic(null);
+        if (!cancelled) {
+          setLoading(false);
+          setTopic(null);
+        }
         return;
       }
 
-      setLoading(true);
+      // Keep existing topic mounted while refreshing — avoids killing the YT player
+      if (!topic) setLoading(true);
+
       try {
         const topicRef = doc(
           db,
@@ -119,16 +157,21 @@ const TopicLessonPage = () => {
     return () => {
       cancelled = true;
     };
+    // Intentionally omit `topic` — only refetch when route identity changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firestoreClassId, chapterId, topicId]);
 
-  // YouTube IFrame API — log first play per page visit
+  // YouTube IFrame API — mount player + log first play per page visit
   useEffect(() => {
     playLoggedRef.current = false;
+    setYtApiFailed(false);
+
     const videoId = extractYoutubeId(topic?.videoUrl);
-    const host = playerHostRef.current;
+    const host = playerHostEl;
     if (!videoId || !host) return undefined;
 
     let destroyed = false;
+    let failTimer;
 
     const logPlay = async () => {
       if (playLoggedRef.current || !currentUser?.uid || !topicId) return;
@@ -147,6 +190,12 @@ const TopicLessonPage = () => {
       });
     };
 
+    failTimer = window.setTimeout(() => {
+      if (!destroyed && !playerRef.current) {
+        setYtApiFailed(true);
+      }
+    }, 4000);
+
     loadYoutubeApi()
       .then((YT) => {
         if (destroyed || !playerHostRef.current) return;
@@ -158,7 +207,7 @@ const TopicLessonPage = () => {
           }
           playerRef.current = null;
         }
-        // Fresh mount node — YT.Player replaces the target element with an iframe
+
         playerHostRef.current.innerHTML = '';
         const mount = document.createElement('div');
         mount.className = 'topic-lesson-yt-mount';
@@ -174,21 +223,28 @@ const TopicLessonPage = () => {
             origin: typeof window !== 'undefined' ? window.location.origin : undefined,
           },
           events: {
+            onReady: () => {
+              if (failTimer) window.clearTimeout(failTimer);
+            },
             onStateChange: (event) => {
-              // 1 = PLAYING
               if (event.data === 1) {
                 logPlay();
               }
+            },
+            onError: () => {
+              if (!destroyed) setYtApiFailed(true);
             },
           },
         });
       })
       .catch((err) => {
         console.warn('YouTube API failed to load:', err);
+        if (!destroyed) setYtApiFailed(true);
       });
 
     return () => {
       destroyed = true;
+      if (failTimer) window.clearTimeout(failTimer);
       if (playerRef.current?.destroy) {
         try {
           playerRef.current.destroy();
@@ -199,6 +255,7 @@ const TopicLessonPage = () => {
       }
     };
   }, [
+    playerHostEl,
     topic?.videoUrl,
     topic?.name,
     topicId,
@@ -271,12 +328,21 @@ const TopicLessonPage = () => {
           <h2 className="topic-lesson-section-title">Video Lesson</h2>
           {youtubeId ? (
             <div className="topic-lesson-video">
-              <div
-                key={youtubeId}
-                ref={playerHostRef}
-                className="topic-lesson-yt-host"
-                title={topic.name}
-              />
+              {ytApiFailed ? (
+                <iframe
+                  src={youtubeEmbedSrc(youtubeId)}
+                  title={topic.name}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              ) : (
+                <div
+                  key={youtubeId}
+                  ref={setPlayerHost}
+                  className="topic-lesson-yt-host"
+                  title={topic.name}
+                />
+              )}
             </div>
           ) : plainEmbedUrl ? (
             <div className="topic-lesson-video">
