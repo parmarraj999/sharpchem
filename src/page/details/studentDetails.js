@@ -4,10 +4,10 @@ import "./studentDetail.css";
 import { useNavigate } from "react-router-dom";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "../../firebase/firebase.config";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth, isStudentProfileComplete } from "../../context/AuthContext";
 
 export default function StudentDetailsForm() {
-  const { currentUser, profile, refreshProfile } = useAuth();
+  const { currentUser, profile, refreshProfile, loading, profileComplete } = useAuth();
   const [formData, setFormData] = useState({
     currentClass: "",
     goal: "",
@@ -28,6 +28,14 @@ export default function StudentDetailsForm() {
     "Madhya Pradesh","Punjab","Haryana","Jharkhand","Odisha","Chhattisgarh",
     "Uttarakhand","Himachal Pradesh","Assam","Goa","Other",
   ];
+
+  // Existing complete accounts should never see this form
+  useEffect(() => {
+    if (loading) return;
+    if (profileComplete || isStudentProfileComplete(profile)) {
+      navigate("/", { replace: true });
+    }
+  }, [loading, profileComplete, profile, navigate]);
 
   useEffect(() => {
     if (!profile) return;
@@ -81,6 +89,16 @@ export default function StudentDetailsForm() {
       setSaving(false);
     }
   };
+
+  if (loading || profileComplete || isStudentProfileComplete(profile)) {
+    return (
+      <div className="sd-container">
+        <div className="sd-wrapper">
+          <p className="sd-subtitle">Loading your account…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="sd-container">

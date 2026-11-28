@@ -17,7 +17,10 @@ export const isStudentProfileComplete = (profile) => {
 export const AuthProvider = ({ children }) => {
     const [currentUser, setCurrentUser] = useState(null);
     const [profile, setProfile] = useState(null);
-    const [loading, setLoading] = useState(true);
+    /** First auth resolution only — gates mounting the app shell. */
+    const [initializing, setInitializing] = useState(true);
+    /** True while Firestore profile is being fetched for the current user. */
+    const [profileLoading, setProfileLoading] = useState(true);
 
     const loadProfile = useCallback(async (user) => {
         if (!user?.uid) {
@@ -39,16 +42,28 @@ export const AuthProvider = ({ children }) => {
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
             if (!user) {
-                // Allow home popup again on the next login in this browser tab
                 try {
                     sessionStorage.removeItem('sharpchem_home_popup_seen');
                 } catch {
                     /* ignore */
                 }
             }
+
             setCurrentUser(user);
+
+            if (!user) {
+                setProfile(null);
+                setProfileLoading(false);
+                setInitializing(false);
+                return;
+            }
+
+            // Keep profileLoading true until fetch finishes so ProtectedRoute
+            // does not treat an existing account as "incomplete" mid-login.
+            setProfileLoading(true);
             await loadProfile(user);
-            setLoading(false);
+            setProfileLoading(false);
+            setInitializing(false);
         });
 
         return unsubscribe;
@@ -57,14 +72,21 @@ export const AuthProvider = ({ children }) => {
     const value = {
         currentUser,
         profile,
-        loading,
-        refreshProfile: () => loadProfile(currentUser),
+        loading: initializing || (Boolean(currentUser) && profileLoading),
+        profileLoading,
+        refreshProfile: async () => {
+            if (!currentUser) return null;
+            setProfileLoading(true);
+            const data = await loadProfile(currentUser);
+            setProfileLoading(false);
+            return data;
+        },
         profileComplete: isStudentProfileComplete(profile),
     };
 
     return (
         <AuthContext.Provider value={value}>
-            {!loading && children}
+            {!initializing && children}
         </AuthContext.Provider>
     );
 };
